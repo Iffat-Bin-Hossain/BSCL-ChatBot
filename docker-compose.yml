@@ -1,0 +1,94 @@
+version: '3.8'
+
+services:
+  # MySQL Database
+  mysql:
+    image: mysql:8.0
+    container_name: bscl-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root_password
+      MYSQL_DATABASE: bscl_chatbot
+      MYSQL_USER: bscl_user
+      MYSQL_PASSWORD: bscl_password123
+    volumes:
+      - mysql_data:/var/lib/mysql
+    ports:
+      - "3306:3306"
+    networks:
+      - bscl-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      timeout: 20s
+      retries: 10
+
+  # phpMyAdmin
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin
+    container_name: bscl-phpmyadmin
+    environment:
+      PMA_HOST: mysql
+      PMA_USER: bscl_user
+      PMA_PASSWORD: bscl_password123
+      MYSQL_ROOT_PASSWORD: root_password
+    ports:
+      - "8080:80"
+    depends_on:
+      - mysql
+    networks:
+      - bscl-network
+
+  # Laravel Backend
+  backend:
+    build:
+      context: ./bscl-chatbot-backend
+      dockerfile: Dockerfile
+    container_name: bscl-backend
+    environment:
+      APP_NAME: "BSCL Chatbot"
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_URL: http://localhost:8000
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_DATABASE: bscl_chatbot
+      DB_USERNAME: bscl_user
+      DB_PASSWORD: bscl_password123
+    volumes:
+      - ./bscl-chatbot-backend:/var/www
+      - /var/www/vendor
+    ports:
+      - "8000:8000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - bscl-network
+    command: >
+      sh -c "php artisan config:cache &&
+             php artisan route:cache &&
+             php artisan migrate --force &&
+             php artisan db:seed --class=BSCLFAQSeeder --force &&
+             php artisan serve --host=0.0.0.0 --port=8000"
+
+  # React Frontend
+  frontend:
+    build:
+      context: ./bscl-chatbot-frontend
+      dockerfile: Dockerfile
+    container_name: bscl-frontend
+    environment:
+      REACT_APP_API_URL: http://localhost:8000/api
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    networks:
+      - bscl-network
+
+volumes:
+  mysql_data:
+
+networks:
+  bscl-network:
+    driver: bridge
